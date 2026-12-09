@@ -252,6 +252,8 @@ export async function renderHtmlBlockToPng(html: string, selector: string, scrip
         height: DEFAULT_VIEWPORT_HEIGHT,
       },
     });
+    // the markup and scripts are inline, so a request can only come from the model's chart (data.url) and would reach the server's network
+    await page.route("**/*", (route) => route.abort());
 
     await page.setContent(html, {
       waitUntil: "networkidle",

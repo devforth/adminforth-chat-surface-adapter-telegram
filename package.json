@@ -4,6 +4,9 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/devforth/adminforth-chat-surface-adapter-telegram.git"
@@ -25,15 +28,15 @@
   "license": "MIT",
   "description": "AdminForth Agent chat surface adapter for Telegram bots.",
   "devDependencies": {
-    "adminforth": "^4.7.3",
-    "semantic-release": "^24.2.9",
+    "adminforth": "^4.28.3",
+    "semantic-release": "^25.0.9",
     "semantic-release-slack-bot": "^4.0.2",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "playwright": "^1.57.0",
+    "playwright": "^1.65.2",
     "vega": "^6.4.0",
-    "vega-embed": "^7.3.0",
+    "vega-embed": "^7.4.0",
     "vega-lite": "^6.5.0"
   },
   "peerDependencies": {

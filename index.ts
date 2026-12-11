@@ -4,6 +4,7 @@ import {
   type ChatSurfaceEventSink,
   type ChatSurfaceIncomingMessage,
   type ChatSurfaceRequestContext,
+  afLogger,
 } from "adminforth";
 import { AdapterOptions } from "./types.js";
 import { getFinalMessageStreamPreview, renderFinalMessageImages } from "./renderers.js";
@@ -373,16 +374,32 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
     }
 
     for (const chunk of splitTelegramMessage(text)) {
-      await this.telegramJson("sendMessage", {
-        chat_id: chatId,
-        text: chunk,
-        parse_mode: "Markdown",
-      });
+      try {
+        await this.telegramJson("sendMessage", {
+          chat_id: chatId,
+          text: chunk,
+          parse_mode: "Markdown",
+        });
+      } catch (error) {
+        // legacy Markdown rejects a lone _ or *, as in user_id, so the chunk goes again as plain text
+        afLogger.warn(`Telegram refused a message with Markdown, sending it as plain text: ${error}`);
+        await this.telegramJson("sendMessage", {
+          chat_id: chatId,
+          text: chunk,
+        });
+      }
     }
   }
 
   private async sendFinalMessage(chatId: string, text: string) {
-    const renderedMessage = await renderFinalMessageImages(text);
+    let renderedMessage: Awaited<ReturnType<typeof renderFinalMessageImages>>;
+    try {
+      renderedMessage = await renderFinalMessageImages(text);
+    } catch (error) {
+      // a chart spec that is not strict JSON or no Chromium on the server must not cost the user the answer
+      afLogger.warn(`Failed to render charts and tables for Telegram, sending the text only: ${error}`);
+      renderedMessage = { text, images: [] };
+    }
 
     await this.sendMessage(chatId, renderedMessage.text);
 

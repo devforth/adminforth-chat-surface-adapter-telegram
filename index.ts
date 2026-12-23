@@ -404,7 +404,7 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
     await this.sendMessage(chatId, renderedMessage.text);
 
     for (const image of renderedMessage.images) {
-      await this.sendPhoto(chatId, image.buffer, image.filename);
+      await this.sendPhoto(chatId, image.buffer, image.filename).catch((error) => afLogger.warn(`Failed to send an image to Telegram: ${error}`));
     }
   }
 

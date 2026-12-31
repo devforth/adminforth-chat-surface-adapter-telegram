@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -23,6 +24,7 @@ export type VegaLiteSpec = Record<string, unknown>;
 export type RenderedMessageImage = {
   buffer: Buffer;
   filename: string;
+  source: string;
 };
 
 export type RenderedMessage = {
@@ -68,7 +70,7 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
   "'": "&#39;",
 };
 
-function escapeHtml(value: unknown) {
+export function escapeHtml(value: unknown) {
   return String(value ?? "").replace(HTML_ESCAPE_RE, (char) => HTML_ESCAPE_MAP[char]);
 }
 
@@ -237,6 +239,11 @@ async function getChromium(): Promise<PlaywrightChromium> {
   const { chromium } = await import("playwright");
 
   return chromium;
+}
+
+export async function isBrowserInstalled() {
+  // a headless launch uses the headless shell, which can be installed without the full browser
+  return existsSync((await getChromium()).executablePath().replace(/(.*)chromium-(\d+).*/, "$1chromium_headless_shell-$2"));
 }
 
 export async function renderHtmlBlockToPng(html: string, selector: string, scripts: PageScript[] = []): Promise<Buffer> {
@@ -463,6 +470,7 @@ export async function renderFinalMessageImages(text: string): Promise<RenderedMe
       images.push({
         buffer: await renderVegaLitePng(block.spec),
         filename: `chart-${index + 1}.png`,
+        source: block.source,
       });
       continue;
     }
@@ -470,6 +478,7 @@ export async function renderFinalMessageImages(text: string): Promise<RenderedMe
     images.push({
       buffer: await renderTablePng(block.table),
       filename: `table-${index + 1}.png`,
+      source: block.source,
     });
   }
 

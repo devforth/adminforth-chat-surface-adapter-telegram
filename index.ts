@@ -8,6 +8,7 @@ import {
 } from "adminforth";
 import { AdapterOptions } from "./types.js";
 import { getFinalMessageStreamPreview, renderFinalMessageImages } from "./renderers.js";
+import { markdownToTelegramHtml } from "./telegramHtml.js";
 import { randomInt } from "node:crypto";
 export type { AdapterOptions, TelegramStreamingMode } from "./types.js";
 export {
@@ -114,12 +115,22 @@ function getHeaderValue(
 
 function splitTelegramMessage(text: string) {
   const chunks: string[] = [];
+  let rest = text;
 
-  for (let index = 0; index < text.length; index += TELEGRAM_MESSAGE_MAX_LENGTH) {
-    chunks.push(text.slice(index, index + TELEGRAM_MESSAGE_MAX_LENGTH));
+  while (rest.length > TELEGRAM_MESSAGE_MAX_LENGTH) {
+    const lineEnd = rest.lastIndexOf("\n", TELEGRAM_MESSAGE_MAX_LENGTH);
+    const chunk = rest.slice(0, lineEnd > TELEGRAM_MESSAGE_MAX_LENGTH / 2 ? lineEnd : TELEGRAM_MESSAGE_MAX_LENGTH);
+    const isInsideCodeBlock = chunk.split("```").length % 2 === 0;
+
+    chunks.push(chunk);
+    rest = rest.slice(chunk.length).replace(/^\n/, "");
+
+    if (isInsideCodeBlock) {
+      rest = rest.startsWith("```") ? rest.slice(3) : `\`\`\`\n${rest}`;
+    }
   }
 
-  return chunks;
+  return rest.trim() ? [...chunks, rest] : chunks;
 }
 
 function parseTelegramStartCommand(text: string) {
@@ -149,6 +160,12 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
   }
 
   validate() {
+    void import("./renderers.js").then((renderers) => renderers.isBrowserInstalled()).catch(() => false).then((isInstalled) => {
+      if (!isInstalled) {
+        afLogger.warn("Telegram adapter: there is no Chromium on this server, so tables and charts go to users as raw text. Install it with `pnpm add playwright && pnpm exec playwright install --with-deps chromium`.");
+      }
+    });
+
     if (!this.options.botToken) {
       throw new Error("Telegram botToken is required");
     }
@@ -294,8 +311,8 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
       await this.sendMessageDraft({
         chatId,
         draftId,
-        text: draftText,
-        parseMode: "Markdown",
+        text: markdownToTelegramHtml(draftText),
+        parseMode: "HTML",
       });
     };
 
@@ -377,12 +394,12 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
       try {
         await this.telegramJson("sendMessage", {
           chat_id: chatId,
-          text: chunk,
-          parse_mode: "Markdown",
+          text: markdownToTelegramHtml(chunk),
+          parse_mode: "HTML",
         });
       } catch (error) {
-        // legacy Markdown rejects a lone _ or *, as in user_id, so the chunk goes again as plain text
-        afLogger.warn(`Telegram refused a message with Markdown, sending it as plain text: ${error}`);
+        // Telegram rejects crossed tags, so the chunk goes again as plain text
+        afLogger.warn(`Telegram refused a formatted message, sending it as plain text: ${error}`);
         await this.telegramJson("sendMessage", {
           chat_id: chatId,
           text: chunk,
@@ -404,19 +421,29 @@ export class TelegramChatSurfaceAdapter implements ChatSurfaceAdapter {
     await this.sendMessage(chatId, renderedMessage.text);
 
     for (const image of renderedMessage.images) {
-      await this.sendPhoto(chatId, image.buffer, image.filename).catch((error) => afLogger.warn(`Failed to send an image to Telegram: ${error}`));
+      // a table too tall for a photo is still accepted as a file, the text is the last resort
+      await this.sendImage("sendPhoto", chatId, image.buffer, image.filename)
+        .catch((error) => {
+          afLogger.warn(`Telegram refused an image, sending it as a file: ${error}`);
+          return this.sendImage("sendDocument", chatId, image.buffer, image.filename);
+        })
+        .catch((error) => {
+          afLogger.warn(`Telegram refused an image as a file, sending its text: ${error}`);
+          return this.sendMessage(chatId, image.source);
+        })
+        .catch((error) => afLogger.warn(`Failed to send a table or chart to Telegram: ${error}`));
     }
   }
 
-  private async sendPhoto(chatId: string, png: Buffer, filename: string) {
+  private async sendImage(method: "sendPhoto" | "sendDocument", chatId: string, png: Buffer, filename: string) {
     const photoBytes = new Uint8Array(png);
     const formData = new FormData();
     formData.append("chat_id", chatId);
-    formData.append("photo", new Blob([photoBytes], {
+    formData.append(method === "sendPhoto" ? "photo" : "document", new Blob([photoBytes], {
       type: "image/png",
     }), filename);
 
-    await this.telegramMultipart("sendPhoto", formData);
+    await this.telegramMultipart(method, formData);
   }
 
   private async sendChatAction(chatId: string, action: "typing" | "upload_voice" | "upload_audio") {
